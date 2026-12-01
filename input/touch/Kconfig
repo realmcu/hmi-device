@@ -10,35 +10,6 @@ config REALTEK_TOUCH
         Without a registered device the API returns released/zero data.
         HoneyGUI enables the core by default to retain its no-touch fallback.
 
-menu "Legacy touch controllers"
-
-config REALTEK_TOUCH_CHSC6417
-    bool "Enable legacy Realtek touch CHSC6417"
-    select REALTEK_TOUCH
-    default n
-
-config REALTEK_TOUCH_CHSC6413
-    bool "Enable legacy Realtek touch CHSC6413"
-    select REALTEK_TOUCH
-    default n
-
-config REALTEK_TOUCH_GT911
-    bool "Enable legacy Realtek touch GT911"
-    select REALTEK_TOUCH
-    default n
-
-config REALTEK_TOUCH_CST816D
-    bool "Enable legacy Realtek touch CST816D"
-    select REALTEK_TOUCH
-    default n
-
-config REALTEK_TOUCH_CST820
-    bool "Enable legacy Realtek touch CST820"
-    select REALTEK_TOUCH
-    default n
-
-endmenu
-
 config REALTEK_INPUT_INIT_PRIORITY
     int "Realtek input device initialization priority"
     range 51 99
@@ -47,34 +18,148 @@ config REALTEK_INPUT_INIT_PRIORITY
         POST_KERNEL initialization priority for input drivers using this setting.
         Keep it after the board's GPIO and I2C initialization priorities.
 
-choice REALTEK_TOUCH_ZEPHYR_CONTROLLER
-    prompt "Zephyr touch controller"
+config REALTEK_TOUCH_OSIF
+    bool "Enable touch OSIF runtime"
+    depends on REALTEK_TOUCH
+    default n
+    help
+        Run sensor sampling in an os_task with a one-message wake queue.
+        Uses os_msg, os_task, os_sys_time_get and os_lock from the SDK OSIF.
+        Sensor protocol and pure state logic do not depend on Zephyr.
+
+config REALTEK_TOUCH_SDK
+    bool "Enable SDK C-configured touch board adapter"
+    select REALTEK_TOUCH
+    select REALTEK_TOUCH_OSIF
+    default n
+    help
+        Build a portable C descriptor for I2C instance/address/frequency and
+        IRQ/reset/power pins, implemented through SDK board callbacks.
+        Select the required REALTEK_TOUCH_SENSOR_* protocol separately.
+        An application supplies actual HAL callbacks, binds the descriptor,
+        and calls rtk_touch_init after scheduler/platform readiness.
+
+config REALTEK_TOUCH_I2C_HAL_8773G
+    bool "Use 8773G SDK I2C HAL for C-configured touch"
+    depends on REALTEK_TOUCH_SDK
+    depends on SOC_SERIES_RTL87X3G || SOC_SERIES_RTL8773G
+    default n
+    help
+        Provide real RCC/Pad/Pinmux/I2C SDK callbacks for I2C0/I2C1/I2C2.
+        Configure 100 or 400 kHz from the 40 MHz I2C source and perform bounded
+        synchronous write/read with repeated START and final STOP.
+        This requires exclusive ownership of the I2C instance; do not combine
+        with a Zephyr I2C driver or another independent HAL owner on that bus.
+        GPIO/IRQ board callbacks must still be supplied by the SDK application.
+
+config REALTEK_TOUCH_GPIO_HAL_8773G
+    bool "Use 8773G SDK GPIO/IRQ HAL for C-configured touch"
+    depends on REALTEK_TOUCH_SDK
+    depends on SOC_SERIES_RTL87X3G || SOC_SERIES_RTL8773G
+    default n
+    help
+        Provide SDK GPIO reset/power and per-pin interrupt routing for the
+        sample touch board. Zephyr board mode uses its GPIO callback dispatcher
+        for IRQ delivery, avoiding replacement of the dispatcher used by keys.
+
+config REALTEK_TOUCH_BOARD_RTL8773G
+    bool "Use C board_touch.c for the 8773G CHSC6417 sample wiring"
+    depends on SOC_SERIES_RTL87X3G || SOC_SERIES_RTL8773G
+    select REALTEK_TOUCH_SDK
+    select REALTEK_TOUCH_I2C_HAL_8773G
+    select REALTEK_TOUCH_GPIO_HAL_8773G
+    select REALTEK_TOUCH_SENSOR_CHSC6417
+    select GPIO
+    default n
+    help
+        C board descriptor: I2C1 ADC_0/ADC_1, IRQ ADC_2 falling edge, reset ADC_3,
+        address 0x2e, 400 kHz. Do not select on dashboard while Power uses ADC_0.
+        Disable the touch_device node and i2c1 in Zephyr overlay so only the SDK
+        I2C owner configures the bus. DT sensor mode is mutually exclusive.
+        Board binding is passive; rtk_touch_init performs startup from the app.
+
+config REALTEK_TOUCH_I2C_TIMEOUT_MS
+    int "SDK touch I2C transfer/lock timeout (ms)"
+    depends on REALTEK_TOUCH_I2C_HAL_8773G
+    range 1 1000
+    default 50
+
+config REALTEK_TOUCH_TASK_STACK_SIZE
+    int "Touch OSIF task stack size (bytes)"
+    depends on REALTEK_TOUCH_OSIF
+    range 1024 65535
+    default 2048
+
+config REALTEK_TOUCH_TASK_PRIORITY
+    int "Touch OSIF task priority"
+    depends on REALTEK_TOUCH_OSIF
+    range 1 5
+    default 1
+    help
+        SDK OSIF priority (larger is higher), not the device init priority.
+
+menu "OS-independent touch sensor protocols"
+
+config REALTEK_TOUCH_SENSOR_CHSC6417
+    bool "CHSC6417 sensor protocol"
+    select REALTEK_TOUCH
+    default n
+
+config REALTEK_TOUCH_SENSOR_CHSC6413
+    bool "CHSC6413 sensor protocol"
+    select REALTEK_TOUCH
+    default n
+
+config REALTEK_TOUCH_SENSOR_CST816D
+    bool "CST816D sensor protocol"
+    select REALTEK_TOUCH
+    default n
+
+config REALTEK_TOUCH_SENSOR_CST820
+    bool "CST820 sensor protocol"
+    select REALTEK_TOUCH
+    default n
+
+endmenu
+
+choice REALTEK_TOUCH_DEVICE_ZEPHYR_SENSOR
+    prompt "Zephyr touch sensor binding"
+    depends on !REALTEK_TOUCH_BOARD_RTL8773G
     optional
     help
-        Select at most one controller: the compatibility raw-data API and
-        default-device binding currently support one controller per build.
+        Select one modern device sensor; legacy display touch selectors are separate.
+        Chip protocol is OS-independent; this choice selects a Zephyr bus/DT
+        binding and the shared SDK OSIF runtime.
 
-config REALTEK_TOUCH_CHSC6417_ZEPHYR
+config REALTEK_TOUCH_DEVICE_CHSC6417_ZEPHYR
     bool "CHSC6417"
     select REALTEK_TOUCH
+    select REALTEK_TOUCH_SENSOR_CHSC6417
+    select REALTEK_TOUCH_OSIF
     select I2C
     select GPIO
 
-config REALTEK_TOUCH_CHSC6413_ZEPHYR
+config REALTEK_TOUCH_DEVICE_CHSC6413_ZEPHYR
     bool "CHSC6413"
     select REALTEK_TOUCH
+    select REALTEK_TOUCH_SENSOR_CHSC6413
+    select REALTEK_TOUCH_OSIF
     select I2C
     select GPIO
 
-config REALTEK_TOUCH_CST816D_ZEPHYR
+config REALTEK_TOUCH_DEVICE_CST816D_ZEPHYR
     bool "CST816D"
     select REALTEK_TOUCH
+    select REALTEK_TOUCH_SENSOR_CST816D
+    select REALTEK_TOUCH_OSIF
     select I2C
     select GPIO
 
-config REALTEK_TOUCH_CST820_ZEPHYR
+config REALTEK_TOUCH_DEVICE_CST820_ZEPHYR
     bool "CST820"
     select REALTEK_TOUCH
+    select REALTEK_TOUCH_SENSOR_CST820
+    select REALTEK_TOUCH_OSIF
     select I2C
     select GPIO
 

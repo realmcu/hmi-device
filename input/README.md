@@ -1,92 +1,186 @@
 # Input Devices
 
-Input-device configuration is owned by this module (`device/Kconfig`), not by
-`display/Kconfig`. Existing `CONFIG_REALTEK_TOUCH_*` and `CONFIG_REALTEK_KEY_BUTTON_*`
-symbol names remain valid.
+Modern input Kconfig belongs to device. The current supported application scope
+is dashboard and the HoneyGUI sample. Their public API is rtk_touch.h. Historical
+touch selectors, chip-specific Zephyr headers and raw-data APIs remain owned by
+display/legacy_touch for other, non-migrated applications. Key configuration and
+the realtek_device_driver_library target are unchanged.
 
 ```text
-input/
-├── Kconfig
-├── touch/
-│   ├── Kconfig
-│   ├── core/                 # OS/SoC-independent data and registration API
-│   ├── controller/zephyr/    # CHSC6417, CHSC6413, CST816D, CST820 drivers
-│   └── ports/zephyr/         # shared driver contract and DT/default binding
-├── keyboard/                 # reserved
-├── key/                      # reserved
-└── knob/                     # reserved
+input/touch/
+├── core/             # public registration API and pure gesture state
+├── sensor/           # CHSC6417, CHSC6413, CST816D, CST820 external-IC protocols
+└── ports/
+    ├── osif/        # shared os_* task, message queue, time and synchronization
+    └── sdk/         # portable C board/pin descriptor + actual SDK callbacks
+
+zephyr/touch/         # Zephyr device/DT, I2C/GPIO and default-provider binding
 ```
 
-## Touch layers
+The meaning of layers matches display: touch `sensor/` is the external device
+layer, analogous to LCD `panel/`. It is not a SoC controller. I2C/GPIO controller
+register drivers remain in the SDK/HAL, not duplicated in device/touch.
 
-- `core/rtk_touch.h` exposes `rtk_touch_data_t`, `rtk_touch_register()`,
-  `rtk_touch_get_default()`, `rtk_touch_get_data()` and `rtk_touch_get_timeout_ms()`.
-  It has no Zephyr, display, or SoC dependency. A missing/unregistered driver
+## Protocol and OS boundaries
+
+- `core/rtk_touch.h` preserves the public data structure, registration API,
+  default-provider getter, data getter and timeout getter. No registered provider
   returns released/zero data and zero timeout.
-- `controller/zephyr/` contains the existing chip protocol, reset, interrupt,
-  workqueue and release-timer implementations. These drivers still use Zephyr
-  directly; they are **not** advertised as OS-independent chip implementations.
-  I2C/GPIO are provided by Zephyr, so there is no artificial `_8773g` backend.
-- `ports/zephyr/rtk_touch_zephyr.h` defines a shared contract. `TOUCH_DATA` is a
-  compatibility alias for `rtk_touch_data_t`; chip-specific headers are retained
-  for existing applications. The binding includes only the shared contract,
-  not a selected chip header.
-- `ports/zephyr/rtk_touch_zephyr.c` binds `DT_NODELABEL(touch_device)` after device
-  initialization. Board bus/pins/address/power/timeout remain in devicetree.
+- `core/rtk_touch_state.*` maintains start/current coordinates, timestamps, packet
+  count and inactivity release using caller-supplied time. It contains no OS calls.
+- `sensor/` has no Zephyr or OSIF dependency. Wire transactions, packet parsing,
+  chip reset timings and optional diagnostic probing use context-bearing bus,
+  reset and delay callbacks. Board power rails and GPIO polarity are not sensor
+  protocol. All reads parse local bytes before publishing a sample.
+- `ports/osif/` uses existing `os_task_*`, `os_msg_*`, `os_sys_time_get()` and
+  `os_lock()/os_unlock()`. There is no k_work, k_timer, Zephyr header or duplicated
+  RTOS implementation. A length-one message queue coalesces IRQ notifications;
+  the worker reads the sensor and waits with a timeout for gesture release.
+- `core/rtk_touch_device.*` unifies a sensor + bus + timeout/task settings + board
+  prepare/IRQ callbacks. It disables IRQ, prepares the board, resets the sensor,
+  starts OSIF and enables IRQ last. Same-descriptor initialization is idempotent.
+  Notifications during IRQ enable are gated until startup succeeds, so failed
+  startup can quiesce IRQ and safely roll back without an in-flight I2C read.
+- Module-level `zephyr/touch/` only assembles DT/device descriptors and registers
+  the application-time initializer. It no longer resets sensors or starts OSIF
+  automatically. `rtk_touch_init()` uses the descriptor for `touch_device` and
+  registers its provider only after common device startup succeeds. Legacy chip
+  headers and get_raw_touch_data are not exported by device; other applications
+  retain those interfaces in display.
+- `ports/sdk/` provides a C board descriptor with I2C instance/SCL/SDA/address/
+  frequency, IRQ/reset/optional supply pins, polarity, sensor and timing/task
+  settings. SDK callbacks implement actual bus/GPIO access. It feeds the same
+  common lifecycle as the Zephyr DT adapter; setup/default binding are passive.
 
-## Independent configuration
+## State and timing semantics
 
-Core only (including a custom registered provider):
+Valid packets retain start coordinates until inactivity expires. Explicit release
+packets set is_press=false but do not reset the packet count/start immediately,
+matching previous behavior. CHSC6413 invalid hand-state packets keep coordinates
+while reporting release. Packet count saturates at UINT16_MAX instead of wrapping.
+
+Failed I2C/no-data reads do not publish partial data, increment count or extend
+release time. This intentionally fixes the old work handler's ignored-read-error
+behavior. A complete snapshot is protected by OSIF locking; it does not require
+the GUI to happen to hold its own lock.
+
+Deadlines use the full OSIF uint64_t millisecond value, while public timestamps
+remain uint32_t. A backwards time jump expires the prior gesture conservatively:
+the current Zephyr OSIF derives time from 32-bit source ticks, so a tick rollover
+must not be mistaken for an ordinary 32-bit millisecond wrap. Timeout precision
+is limited by the OS tick rate and scheduling; 1 ms precision is not promised.
+
+## Configuration
+
+Core-only fallback/custom provider:
 
 ```conf
 CONFIG_REALTEK_TOUCH=y
 CONFIG_REALTEK_DISPLAY=n
 ```
 
-Zephyr CHSC6417 (with an enabled, correctly wired `touch_device` DT node):
+An OS-independent sensor protocol without Zephyr or OSIF:
 
 ```conf
-CONFIG_REALTEK_TOUCH_CHSC6417_ZEPHYR=y
+CONFIG_REALTEK_TOUCH_SENSOR_CST820=y
+```
+
+A complete Zephyr binding (requires the corresponding enabled `touch_device`):
+
+```conf
+CONFIG_REALTEK_TOUCH_DEVICE_CHSC6417_ZEPHYR=y
 CONFIG_REALTEK_DISPLAY=n
 ```
 
-The controller selects the core, I2C and GPIO; enable the board's corresponding
-bus/pinctrl/interrupt nodes. `REALTEK_INPUT_INIT_PRIORITY` defaults to 60 for
-CHSC6413, which previously referenced this setting without a definition; keep
-it after the board's I2C/GPIO initialization priorities. The optional Zephyr controller choice permits at
-most one chip because the current raw-data API uses a shared symbol. CMake also
-rejects multiple controllers when driven without Kconfig. `_ZEPHYR` drivers are
-built only in a Zephyr environment.
+This selects the modern sensor, core, OSIF runtime, I2C and GPIO. Use compatible
+realtek,device-touch-chsc6417 (or the matching modern IC name) in its DT node.
+These distinct names avoid collision with display's old chipsemi/hynitron
+bindings and REALTEK_TOUCH_<chip>_ZEPHYR selectors. Only the two supported projects
+are migrated. Their pin assignments/frequency/address remain unchanged; dashboard
+keeps touch disabled because its Power key shares the original I2C pad.
+The optional modern choice and CMake reject multiple Zephyr bindings. Pure sensor
+selections can coexist for custom integrations.
+SDK C-board adapter:
 
-`REALTEK_TOUCH` defaults to enabled for HoneyGUI's existing no-touch fallback,
-not for display generally. A display-only application can leave it disabled;
-input-only builds do not create or link the display hardware library, panel
-registry, display adapter, or GUI acceleration. The shared
-`realtek_device_driver_library` target remains compatible with current apps.
+```conf
+CONFIG_REALTEK_TOUCH_SDK=y
+CONFIG_REALTEK_TOUCH_SENSOR_CHSC6417=y
+```
 
-Legacy SoC input drivers stay under `legacy/<soc>/`. Their hardware/OS and
-application-board headers are still required; this change does not port old
-vendor drivers or remove their application-specific dependencies. Legacy touch
-drivers have not gained a `rtk_touch_register()` bridge: applications using them
-still use their existing legacy APIs. The new core is supported by CMake;
-existing SCons entry points remain legacy-only.
+Populate `T_RTK_TOUCH_BOARD_SDK` and actual HAL callbacks, call
+`rtk_touch_board_sdk_setup()` then `rtk_touch_board_sdk_bind_default()`, and invoke
+`rtk_touch_init()` after scheduler/platform readiness. See `ports/sdk/README.md`.
+The SDK adapter, the real 8773G I2C backend and the 8773G GPIO/IRQ backend are
+implemented. A concrete board file with actual pins is
+`boards/rtl8773g/board_touch.c`; it registers itself passively and still requires
+`rtk_touch_init()`.
 
-Applications must fetch/register the `device` Zephyr module in their manifest,
-not just `display`: input symbols are no longer supplied by the display module.
-The active dashboard workspace already includes both modules.
+## Choosing the wiring source: DTS or board_touch.c
+
+Both modes use the same public `rtk_touch_init()`; they differ only in where pin,
+instance and frequency come from. They are mutually exclusive.
+
+| | DTS mode (default) | C board mode |
+|---|---|---|
+| Selector | `CONFIG_REALTEK_TOUCH_DEVICE_<chip>_ZEPHYR` | `CONFIG_REALTEK_TOUCH_BOARD_RTL8773G` |
+| Wiring source | device tree overlay | `boards/rtl8773g/board_touch.c` |
+| I2C/GPIO owner | Zephyr drivers | SDK HAL (I2C + GPIO backends) |
+| IRQ delivery | Zephyr GPIO driver | Zephyr callback bridge, or SDK router off-Zephyr |
+
+Zephyr HoneyGUI build switch (the helper also disables the DT touch node and
+`i2c1` so the SDK I2C backend is the only bus owner):
+
+```powershell
+# default DTS wiring
+west build -b rtl87x3g_sample realtek-app/samples/honeygui -d build_dts
+
+# concrete C board_touch.c wiring
+west build -b rtl87x3g_sample realtek-app/samples/honeygui -d build_c `
+  -- -DHONEYGUI_TOUCH_MODE=BOARD_C
+```
+
+For a non-Zephyr (FreeRTOS/SDK) application there is no overlay at all: call
+`board_touch_bind_default()` during board setup, then `rtk_touch_init()` after the
+OSIF/scheduler is ready. Enable `CONFIG_REALTEK_TOUCH_BOARD_RTL8773G`, which selects
+the SDK adapter, the I2C HAL, the GPIO HAL and the CHSC6417 sensor.
+
+Guard rails: Kconfig hides the DTS sensor choice while the board option is set,
+CMake fails if both are selected, and the board overlay disables the duplicated DT
+owner. Dashboard must not enable this board because its Power key occupies `ADC_0`.
+
+
+The runtime defaults to a 2048-byte task stack and SDK OSIF priority 1 (higher
+numbers mean higher priority), configurable with `REALTEK_TOUCH_TASK_STACK_SIZE`
+and `REALTEK_TOUCH_TASK_PRIORITY`. This is not the device initialization priority.
+Zephyr device binding uses `REALTEK_INPUT_INIT_PRIORITY` (default 60), after
+I2C/GPIO, but only validates dependencies and assembles the descriptor. APPLICATION
+priority 2 registers the initializer without touching hardware or creating tasks.
+HoneyGUI calls `rtk_touch_init()` from `gui_port_indev_init()` after
+`app_system_lower_init()` and LCD initialization. The common device lifecycle then
+prepares pins/power, performs reset with busy delays, starts OSIF, enables IRQ and
+registers the default provider. Repeated calls with the same descriptor are no-ops.
+This avoids scheduling vendor idle/PM during early boot. Other SDK applications
+must likewise call init only after scheduler/platform/OSIF readiness.
+
+Legacy touch copies retained in device/legacy are historical data, not selected
+by modern device CMake. The active legacy touch build lives in display/legacy_touch
+and supplies the original interfaces for non-migrated applications. Legacy key
+sources remain device-owned. Modern integrations must register the device module;
+legacy touch consumers can continue using display without the modern touch API.
 
 ## Validation
 
-From the workspace root:
+From this module's root directory (self-contained host tests):
 
-```bash
-python modules/device/tests/run_input_tests.py
-west build -b rtl87x3g_sample modules/device/tests/zephyr_touch_smoke \
-  -d modules/device/tests/zephyr_touch_smoke/build/chsc6417 -- \
-  -DEXTRA_CONF_FILE=chsc6417.conf -DDTC_OVERLAY_FILE=chsc6417.overlay
+```powershell
+python tests/touch_sensor/run_tests.py
+python tests/touch_board/run_tests.py
+python tests/touch_board_modes/run_tests.py
+python tests/touch_i2c/run_tests.py
+python tests/run_input_tests.py
 ```
 
-The smoke application consumes the public API without display/HoneyGUI. Its
-wiring is a compile-test fixture, not a promise of compatibility with every
-board. Validate readiness, power/reset, coordinates and release timeout on the
-actual hardware. The smoke app deliberately omits production image packaging.
+These require only a host C toolchain, CMake, Ninja and `kconfiglib`. They do not
+build real Zephyr firmware or touch hardware; readiness, reset/power, IRQ delivery,
+coordinates and release timing still require a board test. See
+[tests/README.md](../tests/README.md) for coverage and limits.

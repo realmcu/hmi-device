@@ -40,6 +40,21 @@ const rtk_touch_t *rtk_touch_get_default(void);
 rtk_touch_data_t rtk_touch_get_data(void);
 uint32_t rtk_touch_get_timeout_ms(void);
 
+/* Bind an application-time initializer without starting hardware or OS tasks.
+ * The callback/context must outlive registration. Lifecycle calls are serialized
+ * by the application and must run after the platform/OSIF is ready, not in ISR.
+ * NULL clears the initializer. Successful initialization must register a provider.
+ */
+void rtk_touch_register_initializer(int (*initialize)(void *ctx), void *ctx);
+/* Returns 0 after a valid data provider is available, -ENODEV if no device is
+ * bound (or an initializer succeeds without a usable provider), -EBUSY on
+ * recursive initialization, otherwise the initializer's error. A failed call
+ * may be retried; initialized board devices must make same-descriptor calls
+ * idempotent. This is not a hardware-presence probe or an ISR-safe operation.
+ * get_data/get_timeout remain zero/released until a provider is registered.
+ */
+int rtk_touch_init(void);
+
 #ifdef __cplusplus
 }
 #endif

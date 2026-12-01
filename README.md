@@ -8,8 +8,8 @@ interface, and device function.
 ```text
 device/
 ├── output/display/       # shared LCDC core/controllers, SoC ports, panels/boards
-├── input/                # input Kconfig; touch core/controllers/ports
-├── zephyr/               # DTS bindings; display/key Zephyr adapters
+├── input/                # input Kconfig; touch core/sensor/OSIF runtime
+├── zephyr/               # DTS bindings; display/touch/key Zephyr adapters
 ├── legacy/               # legacy SoC drivers
 └── docs/                 # architecture docs and CI
 ```
@@ -25,8 +25,10 @@ clocks, SDK contracts and validation limits.
 
 The device module registers its own input Kconfig. Touch and key/button builds
 can be enabled with `CONFIG_REALTEK_DISPLAY=n`; only display devices link the
-display hardware module. Existing target and per-driver config names are
-retained. See [input/README.md](input/README.md) for touch layering, standalone
+display hardware module. Dashboard and HoneyGUI sample use the modern public
+touch API and REALTEK_TOUCH_DEVICE_<chip>_ZEPHYR selectors. Other applications
+retain display-owned legacy touch symbols/drivers. The library target and key
+config names are retained. See [input/README.md](input/README.md) for touch layering, standalone
 configuration and validation.
 
 ## Branch Model

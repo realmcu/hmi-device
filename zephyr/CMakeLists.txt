@@ -3,7 +3,8 @@
 
 cmake_minimum_required(VERSION 3.10)
 
-# Touch controllers and their binding now belong to input/touch.
+# OS device bindings stay here; touch protocol/runtime live under input/touch.
+add_subdirectory(touch)
 if(CONFIG_REALTEK_DISPLAY)
     add_subdirectory(display)
 endif()

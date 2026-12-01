@@ -36,10 +36,8 @@ if(CONFIG_REALTEK_DISPLAY AND CONFIG_REALTEK_DISPLAY_GUI_ACC AND TARGET guiLib)
     target_link_libraries(${LIBRARY_NAME} PRIVATE guiLib)
 endif()
 
-# The pure touch core needs no HAL. Display and legacy input drivers do.
-if(NOT ZEPHYR_BASE AND (CONFIG_REALTEK_DISPLAY OR CONFIG_REALTEK_KEY_BUTTON OR
-   CONFIG_REALTEK_TOUCH_CHSC6417 OR CONFIG_REALTEK_TOUCH_CHSC6413 OR
-   CONFIG_REALTEK_TOUCH_GT911 OR CONFIG_REALTEK_TOUCH_CST816D OR
-   CONFIG_REALTEK_TOUCH_CST820))
+# Pure touch protocols/core need no HAL; SDK callbacks are supplied by callers.
+# Legacy touch belongs to display. Only display and legacy key devices link HAL.
+if(NOT ZEPHYR_BASE AND (CONFIG_REALTEK_DISPLAY OR CONFIG_REALTEK_KEY_BUTTON))
     target_link_libraries(${LIBRARY_NAME} PUBLIC halLib)
 endif()
