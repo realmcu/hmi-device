@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host core + isolated Kconfig + CMake source-graph regression (no SDK required).
 
-Run: python modules/device/tests/run_input_tests.py
+Run: python modules/display/device/tests/run_input_tests.py
 Requires Python kconfiglib, gcc and cmake on PATH. All generated files are placed
 in a temporary directory, not in the source tree. The CMake mock validates graph
 selection only; it does not compile Zephyr/HAL drivers or replace board builds.
@@ -64,26 +64,23 @@ def test_kconfig(root):
     for driver in DRIVERS:
         kconf = config()
         fragment = root / f"{driver}.conf"
-        fragment.write_text(f"CONFIG_REALTEK_TOUCH_{driver}_ZEPHYR=y\n", encoding="utf-8")
+        fragment.write_text(f"CONFIG_REALTEK_TOUCH_DEVICE_{driver}_ZEPHYR=y\n", encoding="utf-8")
         kconf.load_config(str(fragment))
-        assert kconf.syms[f"REALTEK_TOUCH_{driver}_ZEPHYR"].str_value == "y", "existing prj.conf selection must activate optional choice"
+        assert kconf.syms[f"REALTEK_TOUCH_DEVICE_{driver}_ZEPHYR"].str_value == "y", "existing prj.conf selection must activate optional choice"
         for selected in ("REALTEK_TOUCH", "GPIO", "I2C"):
             assert kconf.syms[selected].str_value == "y", (driver, selected)
         assert kconf.syms["REALTEK_DISPLAY"].str_value == "n"
-        assert sum(kconf.syms[f"REALTEK_TOUCH_{x}_ZEPHYR"].tri_value == 2 for x in DRIVERS) == 1
+        assert sum(kconf.syms[f"REALTEK_TOUCH_DEVICE_{x}_ZEPHYR"].tri_value == 2 for x in DRIVERS) == 1
         other = next(x for x in DRIVERS if x != driver)
-        kconf.syms[f"REALTEK_TOUCH_{other}_ZEPHYR"].set_value(2)
-        assert sum(kconf.syms[f"REALTEK_TOUCH_{x}_ZEPHYR"].tri_value == 2 for x in DRIVERS) == 1
-    for legacy in ("CHSC6417", "CHSC6413", "GT911", "CST816D", "CST820"):
-        kconf = config()
-        kconf.syms[f"REALTEK_TOUCH_{legacy}"].set_value(2)
-        assert kconf.syms["REALTEK_TOUCH"].str_value == "y"
+        kconf.syms[f"REALTEK_TOUCH_DEVICE_{other}_ZEPHYR"].set_value(2)
+        assert sum(kconf.syms[f"REALTEK_TOUCH_DEVICE_{x}_ZEPHYR"].tri_value == 2 for x in DRIVERS) == 1
+    # Legacy selectors are display-owned and must not enable the modern core.
+    for chip in DRIVERS:
+        assert f"REALTEK_TOUCH_{chip}_ZEPHYR" not in kconf.syms
     kconf = config()
     kconf.syms["REALTEK_KEY_BUTTON_8773G_ZEPHYR"].set_value(2)
     for selected in ("REALTEK_KEY_BUTTON", "GPIO", "GPIO_ENABLE_DISABLE_INTERRUPT"):
         assert kconf.syms[selected].str_value == "y"
-    display = (DEVICE.parent / "display/Kconfig").read_text(encoding="utf-8")
-    assert not re.search(r"^config REALTEK_(?:TOUCH|KEY_BUTTON)", display, re.M)
     module = (DEVICE / "zephyr/module.yml").read_text(encoding="utf-8")
     assert re.search(r"^\s+kconfig:\s*Kconfig\s*$", module, re.M)
     print("PASS isolated device Kconfig: GUI default, explicit disable, four controllers, choice, legacy, key, module entry")
@@ -125,14 +122,18 @@ def test_cmake(root, cmake, gcc):
              ("core-only", {"CONFIG_REALTEK_TOUCH": "y"}, True, False, False),
              ("display-only", {"CONFIG_REALTEK_DISPLAY": "y"}, False, True, False),
              ("mixed", {"CONFIG_REALTEK_DISPLAY": "y", "CONFIG_REALTEK_TOUCH": "y",
-                        "CONFIG_REALTEK_TOUCH_CHSC6417_ZEPHYR": "y"}, True, True, False),
+                        "CONFIG_REALTEK_TOUCH_DEVICE_CHSC6417_ZEPHYR": "y"}, True, True, False),
              ("key-only", {"CONFIG_REALTEK_KEY_BUTTON": "y",
                            "CONFIG_REALTEK_KEY_BUTTON_8773G_ZEPHYR": "y"}, False, False, True)]
     for driver in DRIVERS:
         cases.append((f"touch-only-{driver}", {"CONFIG_REALTEK_TOUCH": "y",
-                      f"CONFIG_REALTEK_TOUCH_{driver}_ZEPHYR": "y"}, True, False, False))
+                      f"CONFIG_REALTEK_TOUCH_DEVICE_{driver}_ZEPHYR": "y"}, True, False, False))
     for name, overrides, touch, display, key in cases:
         values = dict(base, **overrides)
+        for driver in DRIVERS:
+            if values.get(f"CONFIG_REALTEK_TOUCH_DEVICE_{driver}_ZEPHYR") == "y":
+                values[f"CONFIG_REALTEK_TOUCH_SENSOR_{driver}"] = "y"
+                values["CONFIG_REALTEK_TOUCH_OSIF"] = "y"
         build = root / name
         run([cmake, "-S", harness, "-B", build, "-G", "Ninja", f"-DCMAKE_C_COMPILER={gcc}"]
             + [f"-D{k}={v}" for k, v in values.items()])
@@ -149,17 +150,18 @@ def test_cmake(root, cmake, gcc):
                 assert "display-hardware-marker" not in report and "/zephyr/display" not in report, report
             if not touch:
                 assert "/input/touch" not in report, (name, report)
-            selected = [driver for driver in DRIVERS if values.get(f"CONFIG_REALTEK_TOUCH_{driver}_ZEPHYR") == "y"]
+            selected = [driver for driver in DRIVERS if values.get(f"CONFIG_REALTEK_TOUCH_DEVICE_{driver}_ZEPHYR") == "y"]
             if selected:
                 sources = next(line for line in report.splitlines() if line.startswith("SOURCES="))
-                assert "rtk_touch_zephyr.c" in sources, (name, report)
+                assert "/zephyr/touch/rtk_touch_zephyr.c" in sources, (name, report)
+                assert "/ports/osif/rtk_touch_osif.c" in sources and "/core/rtk_touch_state.c" in sources, (name, report)
                 for driver in DRIVERS:
-                    filename = f"touch_{driver if driver.startswith('CHSC') else driver.lower()}_zephyr.c"
+                    filename = f"/sensor/{driver.lower()}.c"
                     assert (filename in sources) == (driver in selected), (name, filename, report)
         print(f"PASS CMake graph {name}")
     invalid = dict(base, CONFIG_REALTEK_TOUCH="y",
-                   CONFIG_REALTEK_TOUCH_CHSC6417_ZEPHYR="y",
-                   CONFIG_REALTEK_TOUCH_CST820_ZEPHYR="y")
+                   CONFIG_REALTEK_TOUCH_DEVICE_CHSC6417_ZEPHYR="y",
+                   CONFIG_REALTEK_TOUCH_DEVICE_CST820_ZEPHYR="y")
     result = subprocess.run([str(cmake), "-S", str(harness), "-B", str(root / "invalid-multiple"),
                              "-G", "Ninja", f"-DCMAKE_C_COMPILER={gcc}"]
                             + [f"-D{k}={v}" for k, v in invalid.items()], check=False)
@@ -187,8 +189,7 @@ def test_non_zephyr(root, cmake, gcc):
     print("PASS non-Zephyr core-only CMake compile/link/run without display or HAL")
     # Configure-only graphs: legacy hardware compilation still requires SDK.
     (harness / "CMakeLists.txt").write_text(project, encoding="utf-8")
-    cases = {"legacy": {"CONFIG_REALTEK_TOUCH_CHSC6417": "y"},
-             "mixed": {"CONFIG_REALTEK_DISPLAY": "y", "CONFIG_REALTEK_TOUCH_CHSC6417": "y"},
+    cases = {"mixed": {"CONFIG_REALTEK_DISPLAY": "y"},
              "key": {"CONFIG_REALTEK_KEY_BUTTON": "y", "CONFIG_REALTEK_KEY_BUTTON_8773G": "y"}}
     for name, extra in cases.items():
         config = dict(CONFIG_REALTEK_TOUCH="y", CONFIG_REALTEK_DISPLAY="n",
@@ -206,7 +207,7 @@ def test_non_zephyr(root, cmake, gcc):
                                  str(root / f"non-zephyr-invalid-{driver}"), "-G", "Ninja",
                                  f"-DCMAKE_C_COMPILER={gcc}", "-DCONFIG_REALTEK_TOUCH=y",
                                  "-DCONFIG_REALTEK_DISPLAY=n", "-DCONFIG_REALTEK_KEY_BUTTON=n",
-                                 f"-DCONFIG_REALTEK_TOUCH_{driver}_ZEPHYR=y"], check=False)
+                                 f"-DCONFIG_REALTEK_TOUCH_DEVICE_{driver}_ZEPHYR=y"], check=False)
         assert result.returncode != 0, f"non-Zephyr must reject {driver} Zephyr controller"
         print(f"PASS non-Zephyr rejects {driver} Zephyr controller (expected configure failure above)")
 
