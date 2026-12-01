@@ -6,8 +6,8 @@ This is the CI build matrix companion of panel_registry.py:
   - panel_matrix.py --all       catches compile/link failures (slow)
 
 Example (from the west workspace root):
-  python modules/device/output/display/registry/panel_registry.py --check
-  python modules/device/docs/ci/panel_matrix.py --all --jobs 1
+  python modules/display/device/output/display/registry/panel_registry.py --check
+  python modules/display/device/docs/ci/panel_matrix.py --all --jobs 1
 
 The script creates a temporary Kconfig fragment for each panel, selecting that
 panel and disabling the other manifest panels, then runs west build.

@@ -11,6 +11,8 @@
 
 #define LCD_PANEL_ID_ST77916 0x003F7F4Fu
 #define LCD_PANEL_ID_GC9B71  0x004D387Fu
+/* Some GC9B71 modules report this compatible ID instead of 0x004D387F. */
+#define LCD_PANEL_ID_GC9B71_COMPAT 0x0044187Fu
 
 extern const T_RTK_SDI_CMD rtk_sdi_st77916_360_init_seq[];
 extern const uint16_t rtk_sdi_st77916_360_init_seq_count;
@@ -42,12 +44,15 @@ static int auto_360_360_init(void)
         send_seq(rtk_sdi_st77916_360_init_seq, rtk_sdi_st77916_360_init_seq_count);
         return 0;
     }
-    if (id == LCD_PANEL_ID_GC9B71)
+    if (id == LCD_PANEL_ID_GC9B71 || id == LCD_PANEL_ID_GC9B71_COMPAT)
     {
         send_seq(rtk_sdi_gc9b71_360_init_seq, rtk_sdi_gc9b71_360_init_seq_count);
         return 0;
     }
-    return -1;
+    /* Unknown ID: fall back to the GC9B71 sequence so the panel still comes
+     * up instead of staying unconfigured. */
+    send_seq(rtk_sdi_gc9b71_360_init_seq, rtk_sdi_gc9b71_360_init_seq_count);
+    return 0;
 }
 
 static const T_RTK_SDI_OPS auto_360_360_ops =

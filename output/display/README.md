@@ -83,9 +83,10 @@ Missing SDK symbols are errors, not fake successful stubs.
 From the workspace root:
 
 ```powershell
-python modules/device/tests/display_lcdc/run_tests.py
-python modules/device/tests/display_lcdc/syntax_compile.py
-python modules/device/tests/display_lcdc/init_failure.py
-python modules/device/tests/run_input_tests.py
-python modules/device/output/display/registry/panel_registry.py --check
+python modules/display/device/tests/run_input_tests.py
+python modules/display/device/output/display/registry/panel_registry.py --check
 ```
+
+The shared-LCDC regression suite formerly under `tests/display_lcdc/` depends on
+LCDC register definitions and LCDC sources owned by the display module, so it is
+not shipped with this module and lives with that module's CI instead.

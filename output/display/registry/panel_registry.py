@@ -7,9 +7,9 @@ The manifest registry/panels.json is the single source of truth for:
   - registry/panel_sources.py        (compatibility output)
 
 Usage (from the west workspace root):
-  python modules/device/output/display/registry/panel_registry.py --check
-  python modules/device/output/display/registry/panel_registry.py --generate
-  python modules/device/output/display/registry/panel_registry.py --list
+  python modules/display/device/output/display/registry/panel_registry.py --check
+  python modules/display/device/output/display/registry/panel_registry.py --generate
+  python modules/display/device/output/display/registry/panel_registry.py --list
 """
 
 from __future__ import annotations
@@ -21,9 +21,15 @@ import sys
 from pathlib import Path
 
 DEVICE_ROOT = Path(__file__).resolve().parents[3]
-MODULES_ROOT = DEVICE_ROOT.parent
+# device may be a west project nested under the display module (display/device)
+# or a sibling module (modules/device). Detect the layout instead of assuming.
+if (DEVICE_ROOT.parent / "Kconfig").is_file() and (DEVICE_ROOT.parent / "zephyr").is_dir():
+    DISPLAY_ROOT = DEVICE_ROOT.parent
+    MODULES_ROOT = DISPLAY_ROOT.parent
+else:
+    MODULES_ROOT = DEVICE_ROOT.parent
+    DISPLAY_ROOT = MODULES_ROOT / "display"
 WORKSPACE = MODULES_ROOT.parent
-DISPLAY_ROOT = MODULES_ROOT / "display"
 DEVICE_DISPLAY_ROOT = DEVICE_ROOT / "output" / "display"
 REGISTRY = DEVICE_DISPLAY_ROOT / "registry"
 MANIFEST = REGISTRY / "panels.json"
@@ -234,9 +240,9 @@ def check_generated(panels: list[dict]) -> list[str]:
 def check_kconfig(panels: list[dict]) -> list[str]:
     errors = []
     kconfig = KCONFIG.read_text(encoding="utf-8")
-    if not re.search(r'^\s*(?:rsource|orsource)\s+"\.\./device/output/display/registry/Kconfig\.panels"\s*$',
+    if not re.search(r'^\s*(?:rsource|orsource)\s+"(?:\.\./)?device/output/display/registry/Kconfig\.panels"\s*$',
                      kconfig, re.M):
-        errors.append('Kconfig must source "../device/output/display/registry/Kconfig.panels"')
+        errors.append('Kconfig must source "device/output/display/registry/Kconfig.panels"')
 
     gen = GEN_KCONFIG.read_text(encoding="utf-8") if GEN_KCONFIG.exists() else ""
     for p in panels:
