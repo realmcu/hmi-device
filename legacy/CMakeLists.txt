@@ -39,16 +39,8 @@ set(LCD_CONFIG_CHIP_PAIRS
     "CONFIG_REALTEK_ST7701S_480_480_RGB|8773E"
 )
 
-# Touch config to chip directory mapping (general drivers only -- _ZEPHYR variants live in device/zephyr/)
-set(TOUCH_CONFIG_CHIP_PAIRS
-    "CONFIG_REALTEK_TOUCH_CHSC6417|8773G"
-    "CONFIG_REALTEK_TOUCH_CHSC6417|8773E"
-    "CONFIG_REALTEK_TOUCH_CHSC6413|8773G"
-    "CONFIG_REALTEK_TOUCH_CST820|8773G"
-    "CONFIG_REALTEK_TOUCH_GT911|8773G"
-    "CONFIG_REALTEK_TOUCH_GT911|8773E"
-    "CONFIG_REALTEK_TOUCH_CST816D|8773E"
-)
+# Historical touch selectors/sources belong to display/legacy_touch for older
+# applications. Do not compile a second copy of those drivers in device.
 
 set(KEY_CONFIG_CHIP_PAIRS
     "CONFIG_REALTEK_KEY_BUTTON|8773G"
@@ -73,20 +65,6 @@ foreach(pair IN LISTS LCD_CONFIG_CHIP_PAIRS)
     endif()
 endforeach()
 
-# Process touch configs to add chip subdirectories (deduplicated by chip_dir).
-set(TOUCH_ADDED_CHIP_DIRS "")
-foreach(pair IN LISTS TOUCH_CONFIG_CHIP_PAIRS)
-    string(REPLACE "|" ";" pair_list "${pair}")
-    list(GET pair_list 0 touch_config)
-    list(GET pair_list 1 chip_dir)
-    if(${touch_config} AND (chip_dir IN_LIST ACTIVE_CHIP_DIRS) AND NOT (chip_dir IN_LIST TOUCH_ADDED_CHIP_DIRS))
-        set(sub_path "${CMAKE_CURRENT_SOURCE_DIR}/${chip_dir}/touch")
-        if(EXISTS "${sub_path}/CMakeLists.txt")
-            add_subdirectory("${chip_dir}/touch")
-            list(APPEND TOUCH_ADDED_CHIP_DIRS ${chip_dir})
-        endif()
-    endif()
-endforeach()
 
 # Process key_button configs (deduplicated by chip_dir).
 set(KEY_ADDED_CHIP_DIRS "")
