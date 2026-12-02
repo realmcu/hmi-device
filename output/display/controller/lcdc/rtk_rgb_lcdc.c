@@ -97,16 +97,17 @@ static void rgb_reset(const rtk_rgb_t *rgb)
     if (bus->vddi != RTK_DISPLAY_PIN_NONE)
     {
         rtk_display_soc_pad_output(bus->vddi, true);
+        rtk_display_soc_delay_ms(p->vdd_to_advv_ms);
     }
     if (bus->avdd != RTK_DISPLAY_PIN_NONE)
     {
         rtk_display_soc_pad_output(bus->avdd, true);
+        rtk_display_soc_delay_ms(p->advv_to_bl_ms);
     }
     if (bus->rst == RTK_DISPLAY_PIN_NONE)
     {
         return;
     }
-
     rtk_display_soc_pad_output(bus->rst, true);
     rtk_display_soc_delay_ms(p->reset_pre_ms);
     rtk_display_soc_pad_output(bus->rst, false);

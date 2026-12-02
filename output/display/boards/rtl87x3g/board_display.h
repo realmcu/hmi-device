@@ -19,7 +19,8 @@ extern "C" {
 extern const T_RTK_SDI_BUS board_sdi_sh8601_bus;
 extern const T_RTK_SDI_BUS board_sdi_st7801n_bus;
 extern const T_RTK_SDI_BUS board_sdi_auto_360_bus;
-extern const T_RTK_RGB_BUS board_rgb_bus;
+extern const T_RTK_RGB_BUS board_rgb_ek9716_bus;
+extern const T_RTK_RGB_BUS board_rgb_jd9165_bus;
 
 /* Application-facing default display.  Change this function (or its body) to
  * select a different panel; gui_port_dc.c stays unchanged. */

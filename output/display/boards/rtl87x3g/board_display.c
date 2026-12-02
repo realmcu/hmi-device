@@ -67,7 +67,7 @@ const T_RTK_SDI_BUS board_sdi_auto_360_bus =
     .dbic_speed = 2,
 };
 
-const T_RTK_RGB_BUS board_rgb_bus =
+const T_RTK_RGB_BUS board_rgb_ek9716_bus =
 {
     .clock = RTK_DISPLAY_CLK_200M,
     .pin_group = 0,
@@ -87,12 +87,32 @@ const T_RTK_RGB_BUS board_rgb_bus =
     .avdd = RTK_DISPLAY_PIN_NONE,
 };
 
+const T_RTK_RGB_BUS board_rgb_jd9165_bus =
+{
+    .clock = RTK_DISPLAY_CLK_200M,
+    .pin_group = 0,
+    .data =
+    {
+        P2_6, P2_7, P4_0, P4_1, P4_2, P4_3, P4_4, P4_5,
+        P4_6, P4_7, P8_0, P8_1, P8_2, P8_3, P8_4, P8_5,
+        P8_6, P8_7, P9_1, P9_2, P9_3, P9_4, P9_5, P9_6,
+    },
+    .pclk = P2_5,
+    .hsync = P2_4,
+    .vsync = P2_2,
+    .de = P2_3,
+    .rst = RTK_DISPLAY_PIN_NONE,
+    .bl = ADC_3,
+    .vddi = P6_1,
+    .avdd = P9_0,
+};
+
 int board_display_new(rtk_display_t **out)
 {
 #if defined(CONFIG_REALTEK_LCD_EK9716_800_480_RGB)
     rtk_rgb_t *rgb = NULL;
 
-    if (rtk_rgb_new_panel_ek9716(&board_rgb_bus, &rgb) != 0)
+    if (rtk_rgb_new_panel_ek9716(&board_rgb_ek9716_bus, &rgb) != 0)
     {
         return -1;
     }
@@ -100,7 +120,7 @@ int board_display_new(rtk_display_t **out)
 #elif defined(CONFIG_REALTEK_LCD_JD9165BA_1024_600_RGB)
     rtk_rgb_t *rgb = NULL;
 
-    if (rtk_rgb_new_panel_jd9165ba(&board_rgb_bus, &rgb) != 0)
+    if (rtk_rgb_new_panel_jd9165ba(&board_rgb_jd9165_bus, &rgb) != 0)
     {
         return -1;
     }

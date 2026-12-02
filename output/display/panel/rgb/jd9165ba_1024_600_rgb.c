@@ -28,6 +28,8 @@ static const T_RTK_RGB_PANEL jd9165ba_1024_600_rgb =
     .reset_pre_ms = 20,
     .reset_low_ms = 20,
     .reset_post_ms = 120,
+    .vdd_to_advv_ms = 3,
+    .advv_to_bl_ms = 17,
 };
 
 int rtk_rgb_new_panel_jd9165ba(const T_RTK_RGB_BUS *bus, rtk_rgb_t **out)

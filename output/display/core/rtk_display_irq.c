@@ -12,6 +12,8 @@
 
 static void *display_sync_sem;
 static bool irq_initialized;
+/* RGB scans continuously. Only one completion token belongs to a submit. */
+static volatile bool completion_armed;
 
 static void rtk_display_irq_handler(void)
 {
@@ -19,8 +21,9 @@ static void rtk_display_irq_handler(void)
     {
         LCDC_ClearINTPendingBit(LCDC_CLR_TX_AUTO_DONE);
 
-        if (display_sync_sem != NULL)
+        if (completion_armed && display_sync_sem != NULL)
         {
+            completion_armed = false;
             (void)os_sem_give(display_sync_sem);
         }
     }
@@ -30,6 +33,8 @@ int rtk_display_irq_init(void)
 {
     if (irq_initialized)
     {
+        LCDC_ClearINTPendingBit(LCDC_CLR_TX_AUTO_DONE);
+        LCDC_MaskINTConfig(LCDC_INT_MASK_TX_AUTO_DONE, DISABLE);
         return 0;
     }
 
@@ -59,12 +64,16 @@ int rtk_display_irq_prepare(void)
         return -1;
     }
 
-    /* Drop a stale give from a timed-out previous wait. */
+    /* Atomic with respect to the ISR: discard old completion, then arm once.
+     * Nonblocking take only; no sleeping while interrupts are locked. */
+    uint32_t flags = os_lock();
+    completion_armed = false;
     while (os_sem_take(display_sync_sem, 0))
     {
     }
-
     LCDC_ClearINTPendingBit(LCDC_CLR_TX_AUTO_DONE);
+    completion_armed = true;
+    os_unlock(flags);
     return 0;
 }
 

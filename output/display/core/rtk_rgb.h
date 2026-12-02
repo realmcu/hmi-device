@@ -56,6 +56,8 @@ typedef struct
     uint16_t reset_pre_ms;
     uint16_t reset_low_ms;
     uint16_t reset_post_ms;
+    uint16_t vdd_to_advv_ms;
+    uint16_t advv_to_bl_ms;
 } T_RTK_RGB_PANEL;
 
 int rtk_rgb_new_panel(const T_RTK_RGB_PANEL *panel, const T_RTK_RGB_BUS *bus,
