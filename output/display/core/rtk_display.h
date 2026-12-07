@@ -46,12 +46,18 @@ int rtk_display_commit(rtk_display_t *disp, const uint8_t *buf,
 
 /* One application-facing submit:
  *   SDI/DBIB: wait previous, arm, start, return (current transfer async).
- *   RGB:      arm, switch address, wait switch done, return (safe to draw next). */
+ *   RGB:      arm, switch address, then either wait for the switch (wait_switch
+ *             = true, safe to draw into the previous buffer) or return at once
+ *             and let the caller poll rtk_display_switch_done(). */
 int rtk_display_submit(rtk_display_t *disp, const uint8_t *buf,
-                       uint32_t len_pixels, uint32_t timeout_ms);
+                       uint32_t len_pixels, uint32_t timeout_ms, bool wait_switch);
 
-/* Optional explicit wait after submit.  No-op if submit already completed. */
+/* Optional explicit wait after submit.  No-op if the hand-over already completed. */
 int rtk_display_wait_complete(rtk_display_t *disp, uint32_t timeout_ms);
+
+/* Non-blocking: true once the hand-over of the last submit is visible on the
+ * panel (RGB reads the LCDC source address; SDI cannot tell and returns false). */
+bool rtk_display_switch_done(rtk_display_t *disp);
 
 /* Synchronous partial-region write for SDI.  RGB panels require a complete
  * framebuffer and return -1. */

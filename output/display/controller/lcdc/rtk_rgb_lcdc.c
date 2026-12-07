@@ -306,3 +306,17 @@ void rtk_rgb_confirm_switch(rtk_rgb_t *rgb, const uint8_t *buf, uint32_t len)
     }
     while (sar < start || sar >= end);
 }
+
+bool rtk_rgb_switch_done(rtk_rgb_t *rgb, const uint8_t *buf, uint32_t len)
+{
+    if (!rgb_valid(rgb) || !rgb->stream_started || buf == NULL)
+    {
+        return true;
+    }
+
+    uintptr_t start = (uintptr_t)buf;
+    uintptr_t end = start + len;
+    uint32_t sar = LCDC_DMA_Channel0->LCDC_DMA_CURR_SARx;
+
+    return (sar >= start) && (sar < end);
+}

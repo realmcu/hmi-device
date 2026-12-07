@@ -81,6 +81,8 @@ int rtk_rgb_update_framebuffer(rtk_rgb_t *rgb, uint8_t *buf, uint32_t len_pixels
 
 /* Confirm that RGB DMA has moved into the newly selected buffer. */
 void rtk_rgb_confirm_switch(rtk_rgb_t *rgb, const uint8_t *buf, uint32_t len_bytes);
+/* Non-blocking variant of confirm_switch(): true when the LCDC already scans [buf, buf+len). */
+bool rtk_rgb_switch_done(rtk_rgb_t *rgb, const uint8_t *buf, uint32_t len_bytes);
 
 #ifdef __cplusplus
 }

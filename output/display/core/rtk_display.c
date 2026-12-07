@@ -196,7 +196,7 @@ int rtk_display_wait_complete(rtk_display_t *disp, uint32_t timeout_ms)
 }
 
 int rtk_display_submit(rtk_display_t *disp, const uint8_t *buf,
-                       uint32_t len_pixels, uint32_t timeout_ms)
+                       uint32_t len_pixels, uint32_t timeout_ms, bool wait_switch)
 {
     if (!display_valid(disp) || buf == NULL)
     {
@@ -237,7 +237,7 @@ int rtk_display_submit(rtk_display_t *disp, const uint8_t *buf,
         }
 
         disp->pending = true;
-        return 0;
+        return wait_switch ? rtk_display_wait_complete(disp, timeout_ms) : 0;
     }
 
     disp->switch_buf = buf;
@@ -249,7 +249,35 @@ int rtk_display_submit(rtk_display_t *disp, const uint8_t *buf,
     }
 
     disp->pending = true;
-    return rtk_display_wait_complete(disp, timeout_ms);
+    return wait_switch ? rtk_display_wait_complete(disp, timeout_ms) : 0;
+}
+
+bool rtk_display_switch_done(rtk_display_t *disp)
+{
+    if (!display_valid(disp))
+    {
+        return false;
+    }
+
+    if (!disp->pending)
+    {
+        return true;
+    }
+
+    if (disp->type != RTK_DISPLAY_TYPE_RGB)
+    {
+        return false;
+    }
+
+    if (!rtk_rgb_switch_done(disp->u.rgb, disp->switch_buf, disp->switch_bytes))
+    {
+        return false;
+    }
+
+    /* The LCDC already scans the new buffer: the hand-over is complete, so the
+     * completion token is no longer needed (irq_prepare() drains it anyway). */
+    disp->pending = false;
+    return true;
 }
 
 int rtk_display_write_region(rtk_display_t *disp,
@@ -300,7 +328,7 @@ int rtk_display_commit(rtk_display_t *disp, const uint8_t *buf,
                        uint32_t len_pixels)
 {
     int ret = rtk_display_submit(disp, buf, len_pixels,
-                                 RTK_DISPLAY_WAIT_FOREVER);
+                                 RTK_DISPLAY_WAIT_FOREVER, true);
     if (ret != 0)
     {
         return ret;
