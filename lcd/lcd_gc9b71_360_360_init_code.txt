@@ -83,6 +83,8 @@ void GC9B71_INIT_CODE(void)
     platform_delay_ms(120);
     lcd_auto_write_cmd_data(0x29, NULL, 0);
     platform_delay_ms(120);
+    lcd_auto_write_cmd_data(0x35, (const uint8_t[]){0x00}, 1);
+    platform_delay_ms(10);
     lcd_auto_write_cmd_data(0x2C,
         (const uint8_t[]){0x00, 0x00, 0x00, 0x00}, 4);
     lcd_auto_write_cmd_data(0x2C,

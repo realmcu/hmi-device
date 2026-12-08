@@ -20,8 +20,11 @@
 
 #include "rtl876x_rcc.h"
 #include "rtl876x_pinmux.h"
+#include "rtl876x_gpio.h"
 #include "clock_manager.h"
 #include "vector_table.h"
+#include <zephyr/kernel.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 
@@ -38,6 +41,7 @@
 
 #define LCD_PANEL_ID_ST77916              0x003F7F4FU
 #define LCD_PANEL_ID_GC9B71               0x004D387FU
+#define LCD_PANEL_ID_GC9B71_COMPAT        0x0044187FU
 
 #define BIT_CMD_CH(x)           (((x) & 0x00000003) << 20)
 #define BIT_DATA_CH(x)          (((x) & 0x00000003) << 18)
@@ -51,11 +55,68 @@
 #define LCD_QSPI_D2                       P9_0
 #define LCD_QSPI_D3                       P9_5
 #define LCD_QSPI_RST                      P5_2
+#define LCD_QSPI_TE                       P3_1
 #define LCD_QSPI_RS                       P2_4
 
 #define LCD_PIN_BL                        P5_0
 
 static T_LCDC_TE_TYPE use_TE = LCDC_TE_TYPE_HW_TE;
+
+#define LCD_TE_GPIO_PIN                   24U
+static const struct device *lcd_te_gpio;
+static struct gpio_callback lcd_te_gpio_cb;
+static K_SEM_DEFINE(lcd_te_sem, 0, 1);
+
+static void lcd_te_gpio_isr(const struct device *port, struct gpio_callback *cb, uint32_t pins)
+{
+    ARG_UNUSED(port);
+    ARG_UNUSED(cb);
+    ARG_UNUSED(pins);
+    k_sem_give(&lcd_te_sem);
+}
+
+static int lcd_te_gpio_init(void)
+{
+    if (lcd_te_gpio != NULL)
+    {
+        return 0;
+    }
+
+    lcd_te_gpio = DEVICE_DT_GET(DT_NODELABEL(gpioa));
+    if (!device_is_ready(lcd_te_gpio))
+    {
+        lcd_te_gpio = NULL;
+        return -1;
+    }
+
+    Pinmux_Config(LCD_QSPI_TE, DWGPIO);
+    Pad_Config(LCD_QSPI_TE, PAD_PINMUX_MODE, PAD_IS_PWRON, PAD_PULL_UP, PAD_OUT_DISABLE,
+               PAD_OUT_HIGH);
+    if (gpio_pin_configure(lcd_te_gpio, LCD_TE_GPIO_PIN, GPIO_INPUT) != 0)
+    {
+        lcd_te_gpio = NULL;
+        return -2;
+    }
+
+    gpio_init_callback(&lcd_te_gpio_cb, lcd_te_gpio_isr, BIT(LCD_TE_GPIO_PIN));
+    gpio_add_callback(lcd_te_gpio, &lcd_te_gpio_cb);
+    gpio_pin_interrupt_configure(lcd_te_gpio, LCD_TE_GPIO_PIN, GPIO_INT_EDGE_FALLING);
+    return 0;
+}
+
+static void lcd_sw_te_wait_and_start(void)
+{
+    LCDC_HANDLER_TEAR_CTR_TypeDef tear_ctr = {.d32 = LCDC_HANDLER->TEAR_CTR};
+    tear_ctr.b.tear_logic_enable = 0;
+    tear_ctr.b.tear_auto_turn_on_autowritestart = 0;
+    LCDC_HANDLER->TEAR_CTR = tear_ctr.d32;
+
+    while (k_sem_take(&lcd_te_sem, K_NO_WAIT) == 0)
+    {
+    }
+    (void)k_sem_take(&lcd_te_sem, K_FOREVER);
+    LCDC_AutoWriteCmd(ENABLE);
+}
 
 #include "lcd_st77916_360_360_init_code.txt"
 #include "lcd_gc9b71_360_360_init_code.txt"
@@ -296,6 +357,10 @@ void rtk_lcd_hal_set_window(uint16_t xStart, uint16_t yStart, uint16_t w, uint16
 void rtk_lcd_hal_set_TE_type(T_LCDC_TE_TYPE state)
 {
     use_TE = state;
+    if (state == LCDC_TE_TYPE_SW_TE)
+    {
+        (void)lcd_te_gpio_init();
+    }
 }
 
 
@@ -331,6 +396,10 @@ void rtk_lcd_hal_start_transfer(uint8_t *buf, uint32_t len)
     {
         LCDC_TeCmd(ENABLE);
         LCDC_TeEnableDMA(DISABLE);
+    }
+    else if (use_TE == LCDC_TE_TYPE_SW_TE)
+    {
+        lcd_sw_te_wait_and_start();
     }
     else
     {
@@ -408,12 +477,23 @@ void rtk_lcd_hal_update_framebuffer(uint8_t *buf, uint32_t len)
     LCDC_DMAChannelCmd(LCDC_DMA_CHANNEL_NUM, ENABLE);
     LCDC_DmaCmd(ENABLE);
 #if (TE_VALID == 1)
-    LCDC_HANDLER_TEAR_CTR_TypeDef handler_reg_0x10 = {.d32 = LCDC_HANDLER->TEAR_CTR};
-    handler_reg_0x10.b.bypass_t2w_delay = 0;
-    handler_reg_0x10.b.t2w_delay = 0xfff;
-    LCDC_HANDLER->TEAR_CTR = handler_reg_0x10.d32;
-    LCDC_TeCmd(ENABLE);
-    LCDC_TeEnableDMA(DISABLE);
+    if (use_TE == LCDC_TE_TYPE_HW_TE)
+    {
+        LCDC_HANDLER_TEAR_CTR_TypeDef handler_reg_0x10 = {.d32 = LCDC_HANDLER->TEAR_CTR};
+        handler_reg_0x10.b.bypass_t2w_delay = 0;
+        handler_reg_0x10.b.t2w_delay = 0xfff;
+        LCDC_HANDLER->TEAR_CTR = handler_reg_0x10.d32;
+        LCDC_TeCmd(ENABLE);
+        LCDC_TeEnableDMA(DISABLE);
+    }
+    else if (use_TE == LCDC_TE_TYPE_SW_TE)
+    {
+        lcd_sw_te_wait_and_start();
+    }
+    else
+    {
+        LCDC_AutoWriteCmd(ENABLE);
+    }
 #else
     LCDC_AutoWriteCmd(ENABLE);
 #endif
@@ -582,12 +662,14 @@ void rtk_lcd_hal_init(void)
     {
         ST77916_INIT_CODE();
     }
-    else if (lcd_id == LCD_PANEL_ID_GC9B71)
+    else if (lcd_id == LCD_PANEL_ID_GC9B71 ||
+             lcd_id == LCD_PANEL_ID_GC9B71_COMPAT)
     {
         GC9B71_INIT_CODE();
     }
     else
     {
+        GC9B71_INIT_CODE();
         printk("[LCD] no init sequence for id: %06X\n", lcd_id);
     }
 
