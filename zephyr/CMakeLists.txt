@@ -3,9 +3,5 @@
 
 cmake_minimum_required(VERSION 3.10)
 
-# Each subdirectory's CMakeLists.txt guards source files by its own per-driver
-# config. Entering with no matching config leaves SOURCES empty -- safe to add
-# unconditionally; no compilation cost.
+# The standalone device repository only carries the 360x360 LCD sources.
 add_subdirectory(lcd/8773G)
-add_subdirectory(touch/8773G)
-add_subdirectory(key_button/8773G)
