@@ -66,13 +66,19 @@ static T_LCDC_TE_TYPE use_TE = LCDC_TE_TYPE_HW_TE;
 static const struct device *lcd_te_gpio;
 static struct gpio_callback lcd_te_gpio_cb;
 static K_SEM_DEFINE(lcd_te_sem, 0, 1);
+static volatile bool lcd_te_armed;
 
 static void lcd_te_gpio_isr(const struct device *port, struct gpio_callback *cb, uint32_t pins)
 {
     ARG_UNUSED(port);
     ARG_UNUSED(cb);
     ARG_UNUSED(pins);
-    k_sem_give(&lcd_te_sem);
+    if (lcd_te_armed)
+    {
+        lcd_te_armed = false;
+        LCDC_AutoWriteCmd(ENABLE);
+        k_sem_give(&lcd_te_sem);
+    }
 }
 
 static int lcd_te_gpio_init(void)
@@ -111,11 +117,12 @@ static void lcd_sw_te_wait_and_start(void)
     tear_ctr.b.tear_auto_turn_on_autowritestart = 0;
     LCDC_HANDLER->TEAR_CTR = tear_ctr.d32;
 
+    LCDC_AutoWriteCmd(DISABLE);
     while (k_sem_take(&lcd_te_sem, K_NO_WAIT) == 0)
     {
     }
+    lcd_te_armed = true;
     (void)k_sem_take(&lcd_te_sem, K_FOREVER);
-    LCDC_AutoWriteCmd(ENABLE);
 }
 
 #include "lcd_st77916_360_360_init_code.txt"
