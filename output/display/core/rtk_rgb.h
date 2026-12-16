@@ -84,6 +84,9 @@ void rtk_rgb_confirm_switch(rtk_rgb_t *rgb, const uint8_t *buf, uint32_t len_byt
 /* Non-blocking variant of confirm_switch(): true when the LCDC already scans [buf, buf+len). */
 bool rtk_rgb_switch_done(rtk_rgb_t *rgb, const uint8_t *buf, uint32_t len_bytes);
 
+/* Configure the EDPI line interrupt; must be enabled once the panel runs. */
+void rtk_rgb_init_line_interrupt(rtk_rgb_t *rgb, uint32_t line, bool enable);
+
 #ifdef __cplusplus
 }
 #endif

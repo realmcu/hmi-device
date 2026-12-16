@@ -69,6 +69,9 @@ int rtk_display_write_region(rtk_display_t *disp,
 bool rtk_display_power_on(rtk_display_t *disp);
 bool rtk_display_power_off(rtk_display_t *disp);
 
+/* RGB only: configure the EDPI line interrupt; -1 for SDI/invalid handle. */
+int rtk_display_line_interrupt(rtk_display_t *disp, uint32_t line, bool enable);
+
 #ifdef __cplusplus
 }
 #endif

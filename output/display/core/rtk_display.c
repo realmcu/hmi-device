@@ -355,3 +355,14 @@ bool rtk_display_power_off(rtk_display_t *disp)
     return (disp->type == RTK_DISPLAY_TYPE_SDI) ?
            rtk_sdi_power_off(disp->u.sdi) : rtk_rgb_power_off(disp->u.rgb);
 }
+
+int rtk_display_line_interrupt(rtk_display_t *disp, uint32_t line, bool enable)
+{
+    if (!display_valid(disp) || disp->type != RTK_DISPLAY_TYPE_RGB)
+    {
+        return -1;
+    }
+
+    rtk_rgb_init_line_interrupt(disp->u.rgb, line, enable);
+    return 0;
+}

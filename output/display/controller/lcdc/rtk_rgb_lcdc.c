@@ -320,3 +320,23 @@ bool rtk_rgb_switch_done(rtk_rgb_t *rgb, const uint8_t *buf, uint32_t len)
 
     return (sar >= start) && (sar < end);
 }
+
+void rtk_rgb_init_line_interrupt(rtk_rgb_t *rgb, uint32_t line, bool enable)
+{
+    if (!rgb_valid(rgb) || !rgb->initialized)
+    {
+        return;
+    }
+    if (enable)
+    {
+        /* Set position before unmasking. */
+        EDPI_SetLineINTPos(line);
+        EDPI_ClearLineINTPendingBit();
+        EDPI_MaskLineINTConfig(DISABLE);
+    }
+    else
+    {
+        EDPI_MaskLineINTConfig(ENABLE);
+    }
+}
+

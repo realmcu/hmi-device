@@ -8,12 +8,31 @@
 
 #include "os_sync.h"
 #include "rtl_lcdc.h"
+#include "rtl_lcdc_edpi.h"
 #include "rtk_display_soc.h"
 
 static void *display_sync_sem;
 static bool irq_initialized;
 /* RGB scans continuously. Only one completion token belongs to a submit. */
 static volatile bool completion_armed;
+
+typedef struct
+{
+    rtk_display_irq_cb_t cb;
+    void *ctx;
+} display_irq_cb_t;
+
+static display_irq_cb_t display_irq_cb[RTK_DISPLAY_IRQ_SRC_COUNT];
+
+static void display_irq_dispatch(rtk_display_irq_src_t src)
+{
+    rtk_display_irq_cb_t cb = display_irq_cb[src].cb;
+
+    if (cb != NULL)
+    {
+        cb(src, display_irq_cb[src].ctx);
+    }
+}
 
 static void rtk_display_irq_handler(void)
 {
@@ -26,6 +45,13 @@ static void rtk_display_irq_handler(void)
             completion_armed = false;
             (void)os_sem_give(display_sync_sem);
         }
+
+        display_irq_dispatch(RTK_DISPLAY_IRQ_SRC_LCDC_FRAME_DONE);
+    }
+    if (EDPI_GetLineINTStatus() == SET)
+    {
+        EDPI_ClearLineINTPendingBit();
+        display_irq_dispatch(RTK_DISPLAY_IRQ_SRC_EDPI_LINE);
     }
 }
 
@@ -85,4 +111,20 @@ int rtk_display_irq_wait(uint32_t timeout_ms)
     }
 
     return os_sem_take(display_sync_sem, timeout_ms) ? 0 : -1;
+}
+
+int rtk_display_irq_cb_register(rtk_display_irq_src_t src,
+                                rtk_display_irq_cb_t cb, void *ctx)
+{
+    if ((uint32_t)src >= (uint32_t)RTK_DISPLAY_IRQ_SRC_COUNT)
+    {
+        return -1;
+    }
+
+    uint32_t flags = os_lock();
+
+    display_irq_cb[src].ctx = ctx;
+    display_irq_cb[src].cb = cb;     /* NULL clears the slot */
+    os_unlock(flags);
+    return 0;
 }
